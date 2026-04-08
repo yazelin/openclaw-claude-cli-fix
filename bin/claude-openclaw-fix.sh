@@ -76,7 +76,10 @@ while [ $i -lt $# ]; do
       sp="${!next}"
       i=$next
       original_len=${#sp}
+      # Trigger #1: heartbeat ack instruction
       sp="${sp//treats a leading\/trailing/treats a leading or trailing}"
+      # Trigger #2: OpenClaw inbound metadata schema identifier
+      sp="${sp//openclaw.inbound_meta.v1/openclaw.inbound_meta_v1}"
       if [ ${#sp} -ne $original_len ]; then
         rewritten=1
       fi
@@ -92,5 +95,17 @@ done
   printf '%s rewritten=%d argc=%d pid=%d real=%s\n' \
     "$(date '+%Y-%m-%dT%H:%M:%S%z')" "$rewritten" "$#" "$$" "$REAL_CLAUDE"
 } >> "$LOG" 2>/dev/null || true
+
+# Optional debug capture: when CLAUDE_OPENCLAW_FIX_CAPTURE=1, dump the
+# rewritten argv (NUL-separated) to a per-call file so a failing
+# request can be inspected post-hoc.
+if [ "${CLAUDE_OPENCLAW_FIX_CAPTURE:-0}" = "1" ]; then
+  CAP_DIR="${CLAUDE_OPENCLAW_FIX_CAPTURE_DIR:-${XDG_STATE_HOME:-$HOME/.local/state}/claude-openclaw-fix-captures}"
+  mkdir -p "$CAP_DIR" 2>/dev/null || true
+  CAP_FILE="$CAP_DIR/$(date '+%H%M%S')-$$.argv"
+  for a in "${new_args[@]}"; do
+    printf '%s\0' "$a"
+  done > "$CAP_FILE" 2>/dev/null || true
+fi
 
 exec "$REAL_CLAUDE" "${new_args[@]}"

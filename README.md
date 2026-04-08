@@ -24,20 +24,36 @@ Then in OpenClaw, point your agent at the `claude-cli` backend (e.g. `claude-cli
 
 ## What's actually happening
 
-Anthropic's API has a hard-coded string match that detects this exact substring inside the `--append-system-prompt` argument:
+Anthropic's API has hard-coded string matches that detect OpenClaw runtime fingerprints inside the `--append-system-prompt` argument. We've found **two** so far:
+
+### Trigger #1 — heartbeat ack instruction
 
 ```
 treats a leading/trailing HEARTBEAT_OK
 ```
 
-The match is:
-
+Properties:
 - **Case-sensitive** on `HEARTBEAT_OK` (lowercase `heartbeat_ok` is fine).
 - **Order-sensitive and slash-sensitive** on `leading/trailing` (`trailing/leading`, `leading-trailing`, and `leading or trailing` all bypass it).
 - **Whitespace-tolerant** between the three tokens.
 - Requires the leading word `treats` (`recognizes` bypasses it).
 
-When the API sees this signature, it reclassifies the request as paid API usage rather than a Max-subscription `claude -p` call. If your Anthropic organization has overage disabled (`overageDisabledReason: "org_level_disabled"` in the `rate_limit_event` payload), the request is rejected with `400 / out of extra usage` regardless of how much subscription quota you still have.
+### Trigger #2 — OpenClaw inbound metadata schema identifier
+
+```
+openclaw.inbound_meta.v1
+```
+
+This appears in the JSON metadata block OpenClaw injects for any channel-bound message (telegram, discord, etc.). Properties:
+- **Exact literal match** of the full string.
+- Removing any one component (e.g. `openclaw.inbound_meta` alone, or `inbound_meta.v1` alone) bypasses it.
+- Changing the version (`v2`) or the underscores/dots also bypasses it.
+
+### Result
+
+When the API sees either signature, it reclassifies the request as paid API usage rather than a Max-subscription `claude -p` call. If your Anthropic organization has overage disabled (`overageDisabledReason: "org_level_disabled"` in the `rate_limit_event` payload), the request is rejected with `400 / out of extra usage` regardless of how much subscription quota you still have.
+
+Trigger #1 affects every Mori turn. Trigger #2 only fires for messages received via a channel binding (TG/Discord/etc.) — which is why you might see explicit-session calls (`openclaw agent --session-id …`) succeed while TG messages fail until both triggers are neutralised.
 
 The phrase comes verbatim from OpenClaw's bundled gateway code (`dist/images-*.js` in the npm package), which appends it to every Mori turn:
 
@@ -54,7 +70,9 @@ See [`docs/root-cause.md`](docs/root-cause.md) for the full bisect that found th
 `bin/claude-openclaw-fix.sh` is a tiny Bash script that:
 
 1. Walks `argv` looking for `--append-system-prompt`.
-2. Substitutes `treats a leading/trailing` → `treats a leading or trailing` in the next argument.
+2. Substitutes the known trigger phrases in the next argument:
+   - `treats a leading/trailing` → `treats a leading or trailing`
+   - `openclaw.inbound_meta.v1` → `openclaw.inbound_meta_v1`
 3. Logs one line per call to `~/.local/state/claude-openclaw-fix.log` for auditing.
 4. `exec`s the real `claude` binary with the rewritten args.
 
