@@ -87,6 +87,8 @@ while [ $i -lt $# ]; do
       sp="${sp//OpenClaw treats a leading or trailing \"HEARTBEAT_OK\" as a heartbeat ack (and may discard it)./A bare HEARTBEAT_OK means the check passed; OpenClaw may silently discard it.}"
       # Fallback: catch the original (un-trigger-1'd) form too
       sp="${sp//OpenClaw treats a leading\/trailing \"HEARTBEAT_OK\" as a heartbeat ack (and may discard it)./A bare HEARTBEAT_OK means the check passed; OpenClaw may silently discard it.}"
+      # Trigger #5: "reply_to_current" + "Tags are stripped" combo
+      sp="${sp//Tags are stripped before sending/Tags are removed before delivery}"
       if [ ${#sp} -ne $original_len ]; then
         rewritten=1
       fi
